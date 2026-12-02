@@ -212,6 +212,14 @@ public class GuiHelper {
 	}
 
 	public static void showException(Component parent, String title, Throwable throwable, String message, Object...args) {
+		String missing = missingFile(throwable);
+		if (missing != null) {
+			// a file or drive that is gone (e.g. an ejected pendrive): a short message instead of a stack trace
+			JOptionPane.showMessageDialog(parent,
+					String.format(message, args) + "\n\nNot found: " + missing + "\nThe disk may have been removed.",
+					"Disk removed", JOptionPane.ERROR_MESSAGE);
+			return;
+		}
 		var messageText = new JTextArea(String.format(message, args));
 		messageText.setEditable(false);
 		var stacktrace = new JTextArea(toString(throwable));
@@ -222,6 +230,26 @@ public class GuiHelper {
 		panel.addHierarchyListener(e -> GuiHelper.hierarchyListenerResizer(SwingUtilities.getWindowAncestor(panel)));
 		GuiHelper.setPreferredSize(panel, 2, 3);
 		JOptionPane.showMessageDialog(parent, panel, title, JOptionPane.ERROR_MESSAGE);
+	}
+
+	/** The path of a missing file when the throwable (or one of its causes) says a file was not found, otherwise null. */
+	static String missingFile(Throwable throwable) {
+		for (Throwable t = throwable; t != null; t = t.getCause()) {
+			if (t instanceof java.nio.file.NoSuchFileException nsf) {
+				return nsf.getFile();
+			}
+			if (t instanceof java.io.FileNotFoundException fnf) {
+				String m = fnf.getMessage();
+				int p = m != null ? m.indexOf(" (No such file or directory)") : -1;
+				if (p > 0) {
+					return m.substring(0, p);
+				}
+			}
+			if (t.getCause() == t) {
+				break;
+			}
+		}
+		return null;
 	}
 
 	public static String toString(Throwable throwable) {

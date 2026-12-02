@@ -308,7 +308,63 @@ public class DiskPanel extends JPanel implements TableModelListener {
 
 	// ---- FTP view ----
 
+	/**
+	 * Checks that the disk image or folder shown in this list still exists. When it is gone (e.g. its pendrive was pulled out),
+	 * says so with a short "Disk removed" message, leaves the image and shows the nearest folder that still exists.
+	 * @return true when the media is gone and the operation must not run
+	 */
+	private boolean mediaGone() {
+		if (ftpMode) {
+			return false;
+		}
+		File gone = null;
+		if (imageLoaded) {
+			var f = diskImage != null ? diskImage.getFile() : null;
+			if (f != null && !f.exists()) {
+				gone = f;
+			}
+		} else if (zipFileLoaded) {
+			if (currentImagePath != null && !currentImagePath.exists()) {
+				gone = currentImagePath;
+			}
+		} else if (currentImagePath != null && !currentImagePath.isDirectory()) {
+			gone = currentImagePath;
+		} else if (tableModel.getMode() != EntryTableModel.MODE_LOCAL) {
+			// a disk listing is still shown although no image is open any more
+			gone = currentImagePath != null ? currentImagePath : new File("?");
+		}
+		if (gone == null) {
+			return false;
+		}
+		GuiHelper.showErrorMessage(mainPanel.getParent(), "Disk removed",
+				"The disk is no longer available:\n%s\n\nThe drive may have been removed.", gone.getPath());
+		mainPanel.appendConsole("Disk removed: " + gone.getPath());
+		leaveMissingMedia(gone);
+		return true;
+	}
+
+	/** Forget the image or folder that is gone and show the nearest folder that still exists (the home folder if none). */
+	private void leaveMissingMedia(File gone) {
+		deletedView = false;
+		diskImage = null;
+		imageLoaded = false;
+		setDiskName(null);
+		diskLabel.setText(Utility.getMessage(Resources.DROID64_NODISK));
+		loadLocalDirectory(existingFolder(gone));
+	}
+
+	private static File existingFolder(File f) {
+		var p = f != null ? f.getAbsoluteFile() : null;
+		while (p != null && !p.isDirectory()) {
+			p = p.getParentFile();
+		}
+		return p != null ? p : new File(System.getProperty("user.home"));
+	}
+
 	private boolean ftpBlocked() {
+		if (mediaGone()) {
+			return true;
+		}
 		if (deletedView) {
 			mainPanel.appendConsole("Not available while the deleted files are shown (use Copy File or Restore to restore them into the other list's image; press Scan Del to go back).");
 			return true;
@@ -1089,6 +1145,9 @@ public class DiskPanel extends JPanel implements TableModelListener {
 	public void loadLocalDirectory(File path) {
 		leaveFtp();
 		var dir = path != null ? path : Setting.DEFAULT_IMAGE_DIR.getFile();
+		if (!dir.exists()) {
+			dir = existingFolder(dir);	// the folder is gone (e.g. its drive was removed): show the nearest one that still exists
+		}
 		if (dir.isDirectory()) {
 			mainPanel.appendConsole("loadLocalDirectory: "+dir.getAbsolutePath());
 			clearDirTable();
@@ -2265,6 +2324,11 @@ public class DiskPanel extends JPanel implements TableModelListener {
 				} catch (Exception | OutOfMemoryError e) {	//NOSONAR
 					GuiHelper.showException(mainPanel.getParent(),"Load error", e, "Failed to load disk image.");
 					mainPanel.appendConsole("\nError: "+e.getMessage());
+					var imgFile = diskImage != null ? diskImage.getFile() : null;
+					if (imgFile != null && !imgFile.exists()) {
+						leaveMissingMedia(imgFile);	// the drive is gone: show the nearest folder instead of a stale disk listing
+						return;
+					}
 					setDiskName(null);
 					diskLabel.setText(Utility.getMessage(Resources.DROID64_NODISK));
 					imageLoaded = false;
