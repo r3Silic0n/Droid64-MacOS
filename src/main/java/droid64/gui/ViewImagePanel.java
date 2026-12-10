@@ -77,7 +77,7 @@ public class ViewImagePanel extends JPanel {
 	public ViewImagePanel(String title, MainPanel mainPanel) {
 		this.mainPanel = mainPanel;
 		this.title = title;
-		this.dialog = new JDialog(mainPanel.getParent(), title, true);
+		this.dialog = new JDialog(mainPanel.getParent(), title, java.awt.Dialog.ModalityType.MODELESS);
 		initGUI();
 		addHierarchyListener(e -> GuiHelper.hierarchyListenerResizer(SwingUtilities.getWindowAncestor(this)));
 	}
