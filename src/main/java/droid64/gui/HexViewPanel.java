@@ -175,7 +175,7 @@ public class HexViewPanel extends JPanel {
 		if (next <= load || next > load + prg.length) {
 			return null;
 		}
-		var text = droid64.d64.BasicParser.parseCbmBasicPrg(prg);
+		var text = droid64.d64.BasicParser.parseCbmBasicPrg(prg, isPlus4Program(prg));
 		if (text == null || text.isEmpty()) {
 			return null;
 		}
@@ -435,13 +435,25 @@ public class HexViewPanel extends JPanel {
 		return BASIC_MODE.equals(mode) ? basicTextArea : asmTextArea;
 	}
 
+	/** @return true when the program (with its load address) is for the Plus/4, C16 or C116, so it uses BASIC 3.5 */
+	private static boolean isPlus4Program(byte[] prg) {
+		if (prg == null || prg.length < 4) {
+			return false;
+		}
+		int load = (prg[0] & 0xff) | (prg[1] & 0xff) << 8;
+		if (load != 0x0801 && load != 0x1001 && load != 0x1201 && load != 0x1C01 && load != 0x0401) {
+			return false;
+		}
+		return MachineDetector.detect(prg, load) == C64.Machine.PLUS4;
+	}
+
 	private void selectMode(String newMode, int length, boolean readLoadAddr) {
 		mode = newMode;
 		if (ASM_MODE.equals(newMode) && Utility.EMPTY.equals(asmTextArea.getText())) {
 			asmTextArea.setText(ProgramParser.parse(data, length, readLoadAddr));
 			asmTextArea.setCaretPosition(0);
 		} else if (BASIC_MODE.equals(newMode) && Utility.EMPTY.equals(basicTextArea.getText())) {
-			var basic = droid64.d64.BasicParser.parseCbmBasicPrg(data);
+			var basic = droid64.d64.BasicParser.parseCbmBasicPrg(data, isPlus4Program(data));
 			basicTextArea.setText(basic == null || basic.isEmpty() ? "No BASIC program found." : basic);
 			basicTextArea.setCaretPosition(0);
 		}

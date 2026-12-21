@@ -1623,7 +1623,7 @@ public class DiskPanel extends JPanel implements TableModelListener {
 			var name = getName(i);
 			mainPanel.appendConsole("BASIC view '" + name + "'");
 			var data = getFileData(i);
-			var basic = BasicParser.parseCbmBasicPrg(data);
+			var basic = BasicParser.parseCbmBasicPrg(data, machineOfFile(data) == C64.Machine.PLUS4);
 			if (basic != null && !basic.isEmpty()) {
 				new TextViewPanel(mainPanel).show(basic, DroiD64.PROGNAME+" - BASIC view", name, Utility.MIMETYPE_TEXT);
 			} else {

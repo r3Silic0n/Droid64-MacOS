@@ -41,7 +41,7 @@ public class BasicParser {
 			"TAN",     "ATN",    "PEEK",   "LEN",     "STR$",    "VAL",    "ASC",       "CHR$",
 			"LEFT$",   "RIGHT$", "MID$",   "GO",   /* End of BASIC V2 */
 			"RGR",     "RCLR",   "POT??",     "JOY",
-			"RDOT",    "DEC",    "HEX",    "ERR$",    "INSTR",   "ELSE",   "RESUME",    "TRAP",
+			"RDOT",    "DEC",    "HEX$",   "ERR$",    "INSTR",   "ELSE",   "RESUME",    "TRAP",
 			"TRON",    "TROFF",  "SOUND",  "VOL",     "AUTO",    "PUDEF",  "GRAPHIC",   "PAINT",
 			"CHAR",    "BOX",    "CIRCLE", "GSHAPE",  "SSHAPE",  "DRAW",   "LOCATE",    "COLOR",
 			"SCNCLR",  "SCALE",  "HELP",   "DO",      "LOOP",    "EXIT",   "DIRECTORY", "DSAVE",
@@ -64,11 +64,29 @@ public class BasicParser {
 			null,       "FETCH", null,       "SWAP",   "OFF",     "FAST",   "SLOW"
 	};
 
+	/** The Plus/4, C16 and C116 BASIC 3.5 tokens 0x80 to 0xFF. Same as V7 up to 0xCB, but with no second token set: 0xCE is RLUM, 0xFE is unused. */
+	private static final String[] BASIC_35_TOKENS = BASIC_V7_TOKENS.clone();
+	static {
+		BASIC_35_TOKENS[0xCE - 0x80] = "RLUM";
+		BASIC_35_TOKENS[0xFE - 0x80] = null;
+	}
+
 	private BasicParser() {
 		super();
 	}
 
+	/** List a BASIC program with the BASIC V2 / V7 (C64, C128) token set. */
 	public static String parseCbmBasicPrg(byte[] prg) {
+		return parseCbmBasicPrg(prg, false);
+	}
+
+	/**
+	 * List a BASIC program.
+	 * @param prg program including the load address
+	 * @param plus4 true for BASIC 3.5 of the Plus/4, C16 and C116, false for BASIC V2 / V7
+	 * @return the listing, or null when the data is too short
+	 */
+	public static String parseCbmBasicPrg(byte[] prg, boolean plus4) {
 		if (prg == null || prg.length < 4) {
 			return null;
 		}
@@ -87,16 +105,20 @@ public class BasicParser {
 				if (op == 0) {
 					break;
 				}
-				quoteCount = parseOp(op, buf, iter, quoteCount);
+				quoteCount = parseOp(op, buf, iter, quoteCount, plus4);
 			}
 			buf.append('\n');
 		}
 		return buf.toString();
 	}
 
-	private static int parseOp(int op, StringBuilder buf, ByteIterator iter, int quoteCount) {
+	private static int parseOp(int op, StringBuilder buf, ByteIterator iter, int quoteCount, boolean plus4) {
 		if ((quoteCount & 1) == 0 && op >= 0x80 && op <= 0xff) {
-			parseV7(op, buf, iter);
+			if (plus4) {
+				parse35(op, buf);
+			} else {
+				parseV7(op, buf, iter);
+			}
 		} else if((quoteCount & 1) == 0 && op == 0xff) {
 			buf.append("PI");
 		} else {
@@ -106,6 +128,17 @@ public class BasicParser {
 			}
 		}
 		return quoteCount;
+	}
+
+	private static void parse35(int op, StringBuilder buf) {
+		var token = BASIC_35_TOKENS[op - 0x80];
+		if (op == 0xff) {
+			buf.append("PI");
+		} else if (token != null) {
+			buf.append(token);
+		} else {
+			buf.append("[").append(Integer.toHexString(op)).append("]");
+		}
 	}
 
 	private static void parseV7(int op, StringBuilder buf, ByteIterator iter) {
