@@ -188,7 +188,8 @@ public class HexViewPanel extends JPanel {
 	}
 
 	public void showDialog() {
-		final var dialog = new JDialog(mainPanel.getParent(), title, true);
+		// a view of a file is read-only and does not block the other windows (the music player, the main window...)
+		final var dialog = new JDialog(mainPanel.getParent(), title, model.isReadOnly() ? java.awt.Dialog.ModalityType.MODELESS : java.awt.Dialog.ModalityType.APPLICATION_MODAL);
 		dialog.setContentPane(this);
 		dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
 		okButton.addActionListener(e -> dialog.dispose());

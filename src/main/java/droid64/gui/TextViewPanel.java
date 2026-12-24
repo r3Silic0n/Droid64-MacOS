@@ -61,7 +61,7 @@ public class TextViewPanel extends JPanel {
 
 	public TextViewPanel(MainPanel mainPanel) {
 		this.mainPanel = mainPanel;
-		this.dialog = new JDialog(mainPanel.getParent(), "Text", true);
+		this.dialog = new JDialog(mainPanel.getParent(), "Text", java.awt.Dialog.ModalityType.MODELESS);
 		setup();
 	}
 
