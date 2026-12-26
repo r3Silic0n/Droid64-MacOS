@@ -65,12 +65,26 @@ public class ShowHelpPanel extends JPanel {
 		messageTextArea.setEditable(false);
 		messageTextArea.setText(getAbout());
 		messageTextArea.setCaretPosition(0);
+		messageTextArea.addHyperlinkListener(ev -> {
+			if (ev.getEventType() == javax.swing.event.HyperlinkEvent.EventType.ACTIVATED && ev.getURL() != null) {
+				openLink(ev.getURL().toString());
+			}
+		});
 
 		add(imagePanel, BorderLayout.NORTH);
 		add(new JScrollPane(messageTextArea), BorderLayout.CENTER);
 
 		setPreferredSize(new java.awt.Dimension(700, 680));
 		addHierarchyListener(e -> GuiHelper.hierarchyListenerResizer(SwingUtilities.getWindowAncestor(this)));
+	}
+
+	/** Open a web address in the browser. */
+	private void openLink(String url) {
+		try {
+			java.awt.Desktop.getDesktop().browse(java.net.URI.create(url));
+		} catch (java.io.IOException | IllegalArgumentException | UnsupportedOperationException e) {
+			JOptionPane.showMessageDialog(this, "Could not open " + url, DroiD64.PROGNAME, JOptionPane.ERROR_MESSAGE);
+		}
 	}
 
 	public void showDialog(Component parent) {
