@@ -661,6 +661,10 @@ public class DiskPanel extends JPanel implements TableModelListener {
 			}
 		});
 		popMenu.insert(restoreItem, 0);
+		var newDiskItem = GuiHelper.addMenuItem(popMenu, Resources.DROID64_MENU_DISK_NEW, 'n', event -> {
+			setActive(true);	// a right-click below the files does not activate the list by itself
+			newDiskImage();
+		});
 		var mkdirItem = new javax.swing.JMenuItem("Make directory...");
 		mkdirItem.addActionListener(event -> mkdir());
 		popMenu.add(mkdirItem);
@@ -670,6 +674,7 @@ public class DiskPanel extends JPanel implements TableModelListener {
 				// only on the file system, not inside a disk image or zip file
 				mkdirItem.setVisible(!imageLoaded && !zipFileLoaded);
 				restoreItem.setVisible(deletedView);
+				newDiskItem.setVisible(!deletedView && !ftpMode);
 				fillPlugins.run();
 			}
 
