@@ -102,6 +102,9 @@ public class HexViewPanel extends JPanel {
 
 	private int pos = 0;
 
+	/** the file name, the first BASIC line and a note above the data of a file */
+	private final JPanel fileHeader = new JPanel(new BorderLayout());
+
 	/**
 	 * Constructor for disk image block
 	 * @param title the title
@@ -147,7 +150,7 @@ public class HexViewPanel extends JPanel {
 
 	/** File name plus the first BASIC line (usually the SYS line) shown in C64 colours. */
 	private JPanel createFileHeader(String fileName, byte[] prg) {
-		var panel = new JPanel(new BorderLayout());
+		var panel = fileHeader;
 		panel.add(new JLabel(fileName), BorderLayout.NORTH);
 		var line = firstBasicLine(prg);
 		if (line != null) {
@@ -161,6 +164,19 @@ public class HexViewPanel extends JPanel {
 			panel.add(label, BorderLayout.CENTER);
 		}
 		return panel;
+	}
+
+	/** Show a remark about the file above its data. */
+	public HexViewPanel withNote(String note) {
+		if (note != null) {
+			var label = new JLabel(note);
+			label.setOpaque(true);
+			label.setBackground(new java.awt.Color(255, 236, 170));
+			label.setForeground(java.awt.Color.BLACK);
+			label.setBorder(javax.swing.BorderFactory.createEmptyBorder(3, 6, 3, 6));
+			fileHeader.add(label, BorderLayout.SOUTH);
+		}
+		return this;
 	}
 
 	private static String firstBasicLine(byte[] prg) {

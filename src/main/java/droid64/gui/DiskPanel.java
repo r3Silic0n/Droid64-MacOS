@@ -1308,6 +1308,9 @@ public class DiskPanel extends JPanel implements TableModelListener {
 					filesCopied = true;
 					mainPanel.appendConsole("Disk copy [" + row + "] " + tableModel.getValueAt(row, 2));
 					var saveData = diskImage.getFileData(row);
+					if (isTapeLoaderOnly(row)) {
+						mainPanel.appendConsole("Note: only the loader of '" + getName(row) + "' is copied, the turbo data behind it cannot be decoded.");
+					}
 					if (saveData == null) {
 						mainPanel.appendConsole("No data, skipped: " + tableModel.getValueAt(row, 2));
 						success = true;
@@ -1620,7 +1623,13 @@ public class DiskPanel extends JPanel implements TableModelListener {
 			return;
 		}
 		String name = getName(fileNum);
-		new HexViewPanel(DroiD64.PROGNAME+" - Hex view", mainPanel, name, data, data.length, true).showDialog();
+		new HexViewPanel(DroiD64.PROGNAME+" - Hex view", mainPanel, name, data, data.length, true)
+				.withNote(isTapeLoaderOnly(fileNum) ? "Only the loader is shown: the turbo data behind it cannot be decoded." : null).showDialog();
+	}
+
+	/** @return true for a file of a tape image whose program is turbo data that cannot be read */
+	private boolean isTapeLoaderOnly(int fileNum) {
+		return imageLoaded && !deletedView && diskImage instanceof droid64.d64.Tap && ((droid64.d64.Tap) diskImage).isLoaderOnly(fileNum);
 	}
 
 	public void basicViewFile() {

@@ -9,7 +9,7 @@ import droid64.gui.ConsoleStream;
 
 /**
  * Read-only view of a TAP tape image: the programs recorded with the standard KERNAL tape routines are decoded
- * and presented like the files of a T64 image. Turbo loader data cannot be decoded, but the tape as a whole
+ * and presented like the files of a T64 image. Some turbo loaders are decoded too; the data of other turbo loaders is not, but the tape as a whole
  * can still be started in an emulator from its TAP file.
  */
 public class Tap extends T64 {
@@ -38,6 +38,8 @@ public class Tap extends T64 {
 		/** index of the pulse where the header block starts */
 		int pos;
 		boolean seq;
+		/** the program itself was read from turbo data */
+		boolean turboDecoded;
 		/** position in the TAP file (bytes, header included) where the leader in front of the header starts, or -1 */
 		int fileOffset = -1;
 	}
@@ -98,7 +100,7 @@ public class Tap extends T64 {
 		for (int k = 0; k < programs.size(); k++) {
 			if (turboEstimate[k] > 0) {
 				feedbackStream.append("TAP: about " + turboEstimate[k] + " bytes of turbo data follow \"" + programs.get(k).name
-						+ "\" (size estimated from the length of the tape).\n");
+						+ "\" (size estimated from the length of the tape). It cannot be decoded, only the loader can be read.\n");
 			}
 		}
 		int entryCapacity = Utility.getInt16(cbmDisk, 0x22);
@@ -113,7 +115,7 @@ public class Tap extends T64 {
 		boolean stubsOnly = !programs.isEmpty() && programs.stream().allMatch(q -> q.data.length <= 2);
 		feedbackStream.append(programs.isEmpty() ? " No standard programs (turbo tape?): start the tape as a whole in the emulator.\n"
 				: stubsOnly ? " Turbo tape: only the names are standard; the program data cannot be extracted, start the tape in the emulator.\n"
-				: " Turbo loader data, if any, is not listed.\n");
+				: "\n");
 		return this;
 	}
 
@@ -141,7 +143,7 @@ public class Tap extends T64 {
 			var prog = programs.get(k);
 			int from = prog.pos;
 			int to = k + 1 < programs.size() ? programs.get(k + 1).pos : p.length;
-			if (prog.seq || prog.data.length >= 1000 || from <= 0 || to <= from || to > p.length) {
+			if (prog.seq || prog.turboDecoded || prog.data.length >= 1000 || from <= 0 || to <= from || to > p.length) {
 				continue;
 			}
 			// what the standard part takes: header block and data block, both twice, the leader of the data and of the next header
@@ -178,6 +180,15 @@ public class Tap extends T64 {
 			}
 		}
 		return constant * 10 >= pairs * 9 ? 16 : 8;
+	}
+
+	/**
+	 * @param fileNumber number of the file in the listing, from 0
+	 * @return true when only the small standard loader of the file could be read, but not the turbo data behind it (an
+	 *         unknown format or a damaged tape)
+	 */
+	public boolean isLoaderOnly(int fileNumber) {
+		return turboEstimate != null && fileNumber >= 0 && fileNumber < turboEstimate.length && turboEstimate[fileNumber] > 0;
 	}
 
 	@Override
@@ -409,6 +420,7 @@ public class Tap extends T64 {
 		}
 		if (!plus4) {
 			applyTurbo(programs, p);
+			applyTurboTape64(programs, p);
 		} else {
 			applyTurboPlus4(programs, p, firstHalf, halfWaves);
 		}
@@ -613,6 +625,7 @@ public class Tap extends T64 {
 			prog.start = low;
 			prog.data = java.util.Arrays.copyOfRange(mem, low, high + 1);
 			prog.damaged = !okMain;
+			prog.turboDecoded = true;
 		}
 	}
 
@@ -668,6 +681,7 @@ public class Tap extends T64 {
 				prog.start = found.start;
 				prog.data = found.data;
 				prog.damaged = !found.ok;
+				prog.turboDecoded = true;
 			}
 		}
 	}
@@ -736,6 +750,124 @@ public class Tap extends T64 {
 			i = j + 8 * avail + 8;
 		}
 		return out;
+	}
+
+	// ---- Turbo Tape 64 (a $02 pilot, bits with the highest one first; every file has a header block and a data block) ----
+
+	private static final int TT64_ONE = 264;	// cycles: longer pulses are 1 bits (timer value of the loader)
+	private static final int TT64_PILOT = 20;	// $02 bytes needed in front of a block (there are hundreds of them)
+	private static final int TT64_LOADER_MAX = 1000;	// a standard program in front of the turbo data is the loader if it is smaller
+
+	/** One file saved with Turbo Tape 64. */
+	private static final class TurboTapeFile {
+		int pos;
+		int start;
+		String name;
+		byte[] data;
+		boolean ok;
+	}
+
+	/**
+	 * Files saved with Turbo Tape 64: the standard loader in front of a file is replaced by the program itself. A turbo
+	 * file without a standard loader of its own is added to the listing.
+	 */
+	private static void applyTurboTape64(List<Program> programs, int[] p) {
+		for (var file : scanTurboTape64(p)) {
+			int at = 0;
+			while (at < programs.size() && programs.get(at).pos < file.pos) {
+				at++;
+			}
+			var prog = at > 0 ? programs.get(at - 1) : null;
+			if (prog == null || prog.turboDecoded || prog.seq || prog.data.length >= TT64_LOADER_MAX) {
+				prog = new Program();
+				prog.name = file.name;
+				prog.pos = file.pos;
+				programs.add(at, prog);
+			}
+			prog.start = file.start;
+			prog.data = file.data;
+			prog.damaged = !file.ok;
+			prog.turboDecoded = true;
+		}
+	}
+
+	/**
+	 * A block is a leader of $02 bytes, the count down $09 to $01 and a type byte. Type 1 to 3 is a header: start address,
+	 * end address (low byte first), one byte, 16 characters of name. Type 0 is the data, followed by the XOR of its bytes.
+	 */
+	private static List<TurboTapeFile> scanTurboTape64(int[] p) {
+		int n = p.length;
+		var bits = new byte[n];
+		for (int i = 0; i < n; i++) {
+			bits[i] = (byte) (p[i] >= TT64_ONE && p[i] < 400000 ? 1 : 0);
+		}
+		var out = new ArrayList<TurboTapeFile>();
+		TurboTapeFile header = null;
+		int length = 0;
+		int i = 0;
+		while (i + 8 * (TT64_PILOT + 10) < n) {
+			int j = i;
+			while (j + 8 <= n && msbByteAt(bits, j) == 2) {
+				j += 8;
+			}
+			if (j - i < 8 * TT64_PILOT) {
+				i++;
+				continue;
+			}
+			int count = 9;
+			while (count > 0 && j + 8 <= n && msbByteAt(bits, j) == count) {
+				j += 8;
+				count--;
+			}
+			if (count > 0 || j + 8 > n) {
+				i = j;
+				continue;
+			}
+			int type = msbByteAt(bits, j);
+			int pos = i;
+			j += 8;
+			i = j;
+			if (type >= 1 && type <= 3 && j + 8 * 21 <= n) {
+				header = new TurboTapeFile();
+				header.pos = pos;
+				header.start = msbByteAt(bits, j) | msbByteAt(bits, j + 8) << 8;
+				length = (msbByteAt(bits, j + 16) | msbByteAt(bits, j + 24) << 8) - header.start;
+				var name = new byte[16];
+				for (int k = 0; k < name.length; k++) {
+					name[k] = (byte) msbByteAt(bits, j + 8 * (5 + k));
+				}
+				header.name = new String(name, java.nio.charset.StandardCharsets.ISO_8859_1).replaceAll("[\\x00-\\x1f\\x80-\\xa0]", " ").trim();
+				i = j + 8 * 21;
+			} else if (type == 0 && header != null) {
+				if (length < 0) {
+					length += 65536;	// up to the end of the memory
+				}
+				int avail = Math.min(length, (n - j) / 8);
+				header.data = new byte[avail];
+				int x = 0;
+				for (int k = 0; k < avail; k++) {
+					header.data[k] = (byte) msbByteAt(bits, j + 8 * k);
+					x ^= header.data[k] & 255;
+				}
+				header.ok = avail == length && j + 8 * avail + 8 <= n && msbByteAt(bits, j + 8 * avail) == x;
+				if (avail > 0) {
+					out.add(header);
+				}
+				if (header.ok) {
+					i = j + 8 * avail + 8;	// else look for the next block right here: a pulse may be missing
+				}
+				header = null;
+			}
+		}
+		return out;
+	}
+
+	private static int msbByteAt(byte[] bits, int j) {
+		int v = 0;
+		for (int k = 0; k < 8; k++) {
+			v = v << 1 | bits[j + k];
+		}
+		return v;
 	}
 
 	private static boolean isPilot(byte[] bits, int i) {

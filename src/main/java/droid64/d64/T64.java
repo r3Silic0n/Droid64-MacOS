@@ -104,7 +104,7 @@ public class T64 extends DiskImage {
 		int start = Utility.getInt16(cbmDisk, pos + 0x02);
 		int end = Utility.getInt16(cbmDisk, pos + 0x04);
 		int len = end - start;
-		if (len <= 0) {
+		if (len < 0 || (len == 0 && end == 0)) {
 			// some tape tools leave the end address empty: the program then reaches up to the next one (or the end)
 			int next = cbmDisk.length;
 			int max = Math.max(capacity(), Utility.getInt16(cbmDisk, 0x24));
@@ -127,7 +127,7 @@ public class T64 extends DiskImage {
 			return false;
 		}
 		int offset = Utility.getInt32(cbmDisk, pos + 0x08);
-		return offset > 0 && offset < cbmDisk.length;
+		return offset > 0 && offset <= cbmDisk.length;	// an empty file can sit at the very end
 	}
 
 	@Override
@@ -209,7 +209,7 @@ public class T64 extends DiskImage {
 			Utility.copyBytes(e.raw, out, 0, pos, DIR_ENTRY_SIZE);
 			Utility.setInt32(out, pos + 0x08, cur);
 			int start = Utility.getInt16(out, pos + 0x02);
-			Utility.setInt16(out, pos + 0x04, Math.min(0xffff, start + e.payload.length));
+			Utility.setInt16(out, pos + 0x04, (start + e.payload.length) & 0xffff);
 			Utility.copyBytes(e.payload, out, 0, cur, e.payload.length);
 			cur += e.payload.length;
 		}
