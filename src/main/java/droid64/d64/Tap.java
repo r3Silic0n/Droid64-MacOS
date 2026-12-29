@@ -423,6 +423,7 @@ public class Tap extends T64 {
 			applyTurboTape64(programs, p);
 		} else {
 			applyTurboPlus4(programs, p, firstHalf, halfWaves);
+			applyHeaderTurboPlus4(programs, firstHalf, halfWaves);
 		}
 		return programs;
 	}
@@ -627,6 +628,101 @@ public class Tap extends T64 {
 			prog.damaged = !okMain;
 			prog.turboDecoded = true;
 		}
+	}
+
+	// ---- Plus/4 turbo loader which sits in the header block of every file ("*PLUS/4 TURBO*") ----
+
+	/** start of the loader code in the 192 byte header block */
+	private static final int[] LOADER_P4_HEADER = { 0xad, 0x19, 0xff, 0x85, 0x22, 0x38, 0x78, 0x08, 0x20, 0x93, 0x03 };
+	private static final int P4_HEADER_ONE = 380;	// cycles of a full wave: the loader sets its timer to 376
+	private static final int[] P4_HEADER_SYNC = { 0x10, 0x10, 0x10, 0x10, 0x5a };
+	/** a small block at this address starts the program after loading, it is not a part of it */
+	private static final int P4_HEADER_STARTER = 0x0700;
+
+	private static boolean hasHeaderTurboP4(Program p) {
+		if (p.data.length > 2 || p.header.length < 22 + LOADER_P4_HEADER.length) {
+			return false;
+		}
+		for (int i = 0; i < LOADER_P4_HEADER.length; i++) {
+			if ((p.header[22 + i] & 255) != LOADER_P4_HEADER[i]) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static void applyHeaderTurboPlus4(List<Program> programs, int[] firstHalf, int[] raw) {
+		for (int k = 0; k < programs.size(); k++) {
+			var prog = programs.get(k);
+			if (!hasHeaderTurboP4(prog)) {
+				continue;
+			}
+			int from = firstHalf[prog.pos];
+			int end = k + 1 < programs.size() ? firstHalf[programs.get(k + 1).pos] : raw.length;
+			// the loader counts from one rising edge to the next: which of the half waves begins with it is not known
+			var a = scanHeaderTurboP4(raw, from, end);
+			var b = scanHeaderTurboP4(raw, from + 1, end);
+			var found = a == null || (b != null && ((b.ok && !a.ok) || (b.ok == a.ok && b.data.length > a.data.length))) ? b : a;
+			if (found == null) {
+				prog.damaged = true;
+				continue;
+			}
+			prog.start = found.start;
+			prog.data = found.data;
+			if (prog.start == 0x1000 && prog.data.length > 1 && prog.data[0] == 0) {
+				// the zero byte in front of a BASIC program is not part of the PRG file
+				prog.start = 0x1001;
+				prog.data = java.util.Arrays.copyOfRange(prog.data, 1, prog.data.length);
+			}
+			prog.damaged = !found.ok;
+			prog.turboDecoded = true;
+		}
+	}
+
+	/**
+	 * A block is a leader of $10 bytes and $5A, the start address, the end address (low byte first), the data and the XOR
+	 * of its bytes. Bits come highest first, a long wave is a 1.
+	 * @return the last block which is not the starter, or null
+	 */
+	private static TurboBlock scanHeaderTurboP4(int[] h, int from, int end) {
+		int n = Math.max(0, (end - from) / 2);
+		var bits = new byte[n];
+		for (int i = 0; i < n; i++) {
+			bits[i] = (byte) (h[from + 2 * i] + h[from + 2 * i + 1] >= P4_HEADER_ONE ? 1 : 0);
+		}
+		TurboBlock found = null;
+		int i = 0;
+		while (i + 8 * (P4_HEADER_SYNC.length + 6) <= n) {
+			boolean sync = true;
+			for (int k = 0; k < P4_HEADER_SYNC.length && sync; k++) {
+				sync = msbByteAt(bits, i + 8 * k) == P4_HEADER_SYNC[k];
+			}
+			if (!sync) {
+				i++;
+				continue;
+			}
+			int j = i + 8 * P4_HEADER_SYNC.length;
+			var b = new TurboBlock();
+			b.pos = i;
+			b.start = msbByteAt(bits, j) | msbByteAt(bits, j + 8) << 8;
+			int length = (msbByteAt(bits, j + 16) | msbByteAt(bits, j + 24) << 8) - b.start & 0xffff;
+			j += 32;
+			int avail = Math.min(length, (n - j) / 8);
+			b.data = new byte[avail];
+			int x = 0;
+			for (int k = 0; k < avail; k++) {
+				b.data[k] = (byte) msbByteAt(bits, j + 8 * k);
+				x ^= b.data[k] & 255;
+			}
+			b.ok = avail == length && avail > 0 && j + 8 * avail + 8 <= n && msbByteAt(bits, j + 8 * avail) == x;
+			boolean starter = b.start == P4_HEADER_STARTER && avail < 256;
+			if (!starter && avail > 0 && (found == null || !found.ok || b.ok)) {
+				found = b;
+			}
+			// the bits of a damaged block are not in step: go on after it only when it is good or was the program
+			i = b.ok || !starter ? j + 8 * avail : j;
+		}
+		return found;
 	}
 
 	// ---- turbo loader (the "0x02 pilot" loader which sits in the header block of every file) ----
