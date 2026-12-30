@@ -4,9 +4,8 @@ Copies the signed base app, swaps the jar, sets the version, fixes the resource 
 launcher's ad-hoc signature slots (-1 Info.plist, -3 CodeResources)."""
 import sys,os,re,shutil,hashlib,base64,struct,plistlib,subprocess,time
 base,jar,ver,outdir=sys.argv[1:5]; docs=sys.argv[5:]
-# VERSION is DDMMYY.N (shown everywhere). CFBundleVersion must always grow, macOS picks the newest copy by it: YYMMDD.N
-vm=re.fullmatch(r'(\d\d)(\d\d)(\d\d)(\.\d+)',ver); assert vm and 1<=int(vm[1])<=31 and 1<=int(vm[2])<=12, 'version must be DDMMYY.N'
-bver=vm[3]+vm[2]+vm[1]+vm[4]
+# VERSION is YYMMDD.N; it must always grow, macOS picks the newest copy by CFBundleVersion
+vm=re.fullmatch(r'(\d\d)(\d\d)(\d\d)\.\d+',ver); assert vm and 1<=int(vm[2])<=12 and 1<=int(vm[3])<=31, 'version must be YYMMDD.N'
 name='DroiD64-macOS-'+ver; root=os.path.join(outdir,name); app=os.path.join(root,'DroiD64.app'); C=app+'/Contents/'
 shutil.rmtree(root,ignore_errors=True); os.makedirs(root)
 shutil.copytree(base,app,symlinks=True)
@@ -14,7 +13,7 @@ oldjar=open(C+'app/droid64.jar','rb').read(); newjar=open(jar,'rb').read()
 open(C+'app/droid64.jar','wb').write(newjar)
 info=open(C+'Info.plist','rb').read()
 info=re.sub(rb'(<key>CFBundle(?:Short)?VersionString</key><string>)[^<]*',rb'\g<1>'+ver.encode(),info)
-info=re.sub(rb'(<key>CFBundleVersion</key><string>)[^<]*',rb'\g<1>'+bver.encode(),info)
+info=re.sub(rb'(<key>CFBundleVersion</key><string>)[^<]*',rb'\g<1>'+ver.encode(),info)
 open(C+'Info.plist','wb').write(info)
 cr=open(C+'_CodeSignature/CodeResources','rb').read()
 o=base64.b64encode(hashlib.sha256(oldjar).digest()); n=base64.b64encode(hashlib.sha256(newjar).digest())
